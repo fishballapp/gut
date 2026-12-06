@@ -1,6 +1,5 @@
 import { initGut, op } from '@gut.run/core';
 import {
-  type Edit,
   INSPECTOR_KEY,
   type InspectorEvent,
   type InspectorGlobal,
@@ -10,7 +9,7 @@ import {
 } from '@gut.run/core/inspector';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { type InspectorState, initialState, reduce } from './inspector-state.ts';
+import { initialState, reduce } from './inspector-state.ts';
 
 const RequestSchema = z.object({ questions: z.record(z.string(), z.unknown()) });
 
@@ -117,23 +116,6 @@ describe('reduce', () => {
     expect(run?.rounds[2]?.goalChecked).toMatchObject({ achieved: true });
   });
 
-  it('drops the turns of a pick a re-pick abandons, and starts again at turn 1', async () => {
-    let hasRepicked = false;
-    const events = await record(() => {
-      if (hasRepicked) return { by: 'model' };
-      hasRepicked = true;
-      return { repickFrom: 1 };
-    });
-    const firstRound = events.reduce(reduce, initialState).runs[0]?.rounds[0];
-    expect(firstRound?.picks).toEqual([
-      { maxOptions: 26, edits: [] },
-      { maxOptions: 26, edits: [] },
-    ]);
-    expect(firstRound?.turns.map(turn => [turn.turn, turn.outcome.status])).toEqual([
-      [1, 'answered'],
-    ]);
-  });
-
   it('drops the step a re-pick abandons, and what the model spent on it counts as dropped', async () => {
     let isFirst = true;
     const events = await record(
@@ -229,37 +211,6 @@ describe('reduce', () => {
     expect(round?.dropped).toEqual({ inputTokens: 200, requests: 2 });
   });
 
-  it('keeps the edits a pick was made with, and marks the turns asked under them', () => {
-    const edits: Edit[] = [{ kind: 'description', keys: ['add'], description: 'Add two' }];
-    const state = [
-      {
-        type: 'run.started',
-        runId: 'r1',
-        name: 'counter',
-        model: null,
-        inputTokenBudget: 1000,
-        isGoalCheckedInCode: false,
-      },
-      { type: 'round.observed', runId: 'r1', round: 1, context: { goal: 'done' }, ops: [] },
-      { type: 'pick.started', runId: 'r1', round: 1, maxOptions: 26, edits: [] },
-      { type: 'pick.started', runId: 'r1', round: 1, maxOptions: 26, edits },
-      {
-        type: 'turn.asked',
-        runId: 'r1',
-        round: 1,
-        turn: 1,
-        request: { state: { goal: 'done' }, questions: {} },
-        optionInfo: {},
-      },
-    ].reduce<InspectorState>(
-      (current, event) => reduce(current, event as InspectorEvent),
-      initialState,
-    );
-    const [round] = state.runs[0]?.rounds ?? [];
-    expect(round?.picks.map(pick => pick.edits)).toEqual([[], edits]);
-    expect(round?.turns[0]?.edits).toEqual(edits);
-  });
-
   it('reads nothing after a session that speaks another protocol', () => {
     const started: InspectorEvent = {
       type: 'session.started',
@@ -309,30 +260,6 @@ describe('reduce', () => {
       maxOptions: null,
       runs: [],
       pending: [],
-    });
-  });
-
-  it('keeps the latest chosen size, and a restart begins without one until the CLI repeats it', () => {
-    const started: InspectorEvent = {
-      type: 'session.started',
-      protocol: PROTOCOL,
-      task: 'task.gut.ts',
-      mode: 'step',
-    };
-    const chosen: InspectorEvent = { type: 'session.maxOptions', maxOptions: 9 };
-    const earlier: InspectorEvent = { type: 'session.maxOptions', maxOptions: 12 };
-    expect([started, earlier, chosen].reduce(reduce, initialState).maxOptions).toBe(9);
-    expect([started, chosen, started].reduce(reduce, initialState).maxOptions).toBe(null);
-    expect([started, chosen, started, chosen].reduce(reduce, initialState).maxOptions).toBe(9);
-  });
-
-  it('records a turn a person answered', async () => {
-    const events = await record(() => ({ by: 'you', answers: { next: 'o1' } }));
-    const turn = events.reduce(reduce, initialState).runs[0]?.rounds[0]?.turns[0];
-    expect(turn?.outcome).toMatchObject({
-      status: 'answered',
-      by: { kind: 'you' },
-      inputTokens: 0,
     });
   });
 

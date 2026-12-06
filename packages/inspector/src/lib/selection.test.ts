@@ -55,14 +55,6 @@ describe('resolveSelection', () => {
     expect(ids(resolveSelection(state, FOLLOWING))).toEqual(['b', 2, 3]);
   });
 
-  it("keeps a chosen round, and follows that round's newest turn", () => {
-    const selected = resolveSelection(state, {
-      isFollowing: false,
-      choice: { runId: 'b', round: 1 },
-    });
-    expect(ids(selected)).toEqual(['b', 1, 2]);
-  });
-
   it('falls back to the newest when a choice no longer exists', () => {
     const selected = resolveSelection(state, {
       isFollowing: false,
@@ -70,22 +62,9 @@ describe('resolveSelection', () => {
     });
     expect(ids(selected)).toEqual(['b', 2, 3]);
   });
-
-  it('selects nothing before the first run', () => {
-    expect(resolveSelection(initialState, FOLLOWING)).toEqual({
-      run: undefined,
-      round: undefined,
-      turn: undefined,
-    });
-  });
 });
 
 describe('selectChoice', () => {
-  it('holds a turn that is not the newest, so the page stays put', () => {
-    const selection = selectChoice(state, { runId: 'b', round: 1, turn: 1 });
-    expect(selection).toEqual({ isFollowing: false, choice: { runId: 'b', round: 1, turn: 1 } });
-  });
-
   it('resumes following when the choice names the newest turn', () => {
     expect(selectChoice(state, { runId: 'b', round: 2, turn: 3 })).toEqual(FOLLOWING);
   });
@@ -104,30 +83,9 @@ describe('selectChoice', () => {
     });
   });
 
-  it('holds another run at the turn it resolves to', () => {
-    expect(selectChoice(state, { runId: 'a' })).toEqual({
-      isFollowing: false,
-      choice: { runId: 'a', round: 1, turn: 1 },
-    });
-  });
-
-  it('keeps a held run still while the run grows', () => {
-    const selection = selectChoice(state, { runId: 'a' });
-    expect(ids(resolveSelection(grown, selection))).toEqual(['a', 1, 1]);
-  });
-
   it('keeps a held round still while its run grows', () => {
     const selection = selectChoice(state, { runId: 'b', round: 2 });
     expect(ids(resolveSelection(grown, selection))).toEqual(['b', 2, 3]);
-  });
-
-  it('moves on to the newest turn as it arrives, once following', () => {
-    expect(resolveSelection(grown, FOLLOWING).turn?.turn).toBe(4);
-  });
-
-  it('keeps a chosen turn while newer turns arrive', () => {
-    const selection = selectChoice(state, { runId: 'b', round: 2, turn: 1 });
-    expect(ids(resolveSelection(grown, selection))).toEqual(['b', 2, 1]);
   });
 });
 

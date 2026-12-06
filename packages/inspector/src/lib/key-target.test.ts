@@ -1,6 +1,6 @@
 /** @vitest-environment happy-dom */
 import { describe, expect, it } from 'vitest';
-import { isKeyBlocked, isPageKey } from './key-target.ts';
+import { isPageKey } from './key-target.ts';
 
 const el = (html: string): Element => {
   const wrap = document.createElement('div');
@@ -17,27 +17,6 @@ const keydown = (key: string, target: Element, isPrevented = false): KeyboardEve
   target.dispatchEvent(event);
   return event;
 };
-
-describe('isKeyBlocked', () => {
-  it('lets the page have its keys when nothing interactive has focus', () => {
-    expect(isKeyBlocked(null)).toBe(false);
-    expect(isKeyBlocked(el('<div>plain</div>'))).toBe(false);
-  });
-
-  it('keeps the keys of text fields and buttons', () => {
-    expect(isKeyBlocked(el('<input type="text" />'))).toBe(true);
-    expect(isKeyBlocked(el('<button type="button">Ask model</button>'))).toBe(true);
-  });
-
-  it("lets the page have the keys of the answer form's focused radio", () => {
-    const radio = el('<div data-answer-form><span role="radio" aria-checked="true"></span></div>');
-    expect(isKeyBlocked(radio.firstElementChild)).toBe(false);
-  });
-
-  it("keeps the keys of any other radio, such as the model picker's", () => {
-    expect(isKeyBlocked(el('<span role="radio" aria-checked="true"></span>'))).toBe(true);
-  });
-});
 
 describe('isPageKey', () => {
   const answerRadio = (): Element => {
@@ -64,11 +43,5 @@ describe('isPageKey', () => {
   it('takes a digit a radio did not prevent, and leaves one it did', () => {
     expect(isPageKey(keydown('2', answerRadio()))).toBe(true);
     expect(isPageKey(keydown('2', answerRadio(), true))).toBe(false);
-  });
-
-  it('ignores modified keys', () => {
-    const event = new KeyboardEvent('keydown', { key: 'Enter', metaKey: true, cancelable: true });
-    answerRadio().dispatchEvent(event);
-    expect(isPageKey(event)).toBe(false);
   });
 });

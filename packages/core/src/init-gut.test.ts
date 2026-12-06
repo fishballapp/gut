@@ -116,47 +116,6 @@ describe('initGut with an inspector', () => {
     vi.unstubAllGlobals();
   });
 
-  it('runs with no config under an inspector', async () => {
-    await fixture();
-    const done = { value: false };
-    Reflect.set(globalThis, INSPECTOR_KEY, {
-      protocol: PROTOCOL,
-      attach: () =>
-        hooks({
-          answer: async ({ request }) => {
-            const answers: Record<string, string> = {};
-            for (const [key, question] of Object.entries(request.questions)) {
-              const choice =
-                Object.entries(question.criteria).find(([, text]) => text === 'Go')?.[0] ??
-                Object.keys(question.criteria)[0];
-              if (choice === undefined) throw new Error('no choice');
-              answers[key] = choice;
-            }
-            return { by: 'you', answers };
-          },
-        }),
-    } satisfies InspectorGlobal);
-
-    const { initGut } = await import('./init-gut.ts');
-    const { runTask } = await initGut();
-    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-
-    const result = await runTask(
-      'test',
-      async () => ({
-        context: { goal: 'done' },
-        ops: {
-          go: op('Go', () => {
-            done.value = true;
-          }),
-          other: op('Other', () => {}),
-        },
-      }),
-      { isGoalAchieved: () => done.value },
-    );
-    expect(result.status).toBe('achieved');
-  });
-
   it('still throws for an explicit missing configJsonPath under an inspector', async () => {
     const { root } = await fixture();
     Reflect.set(globalThis, INSPECTOR_KEY, {

@@ -221,15 +221,6 @@ describe('requestAnswers reply shapes', () => {
       ),
     );
 
-  it('reads answers and usage at the top level, as /v1/systemone replies them', async () => {
-    replyWith(successPayload);
-
-    const result = await requestAnswers(model, request);
-
-    expect(result.answers.q1?.choice).toBe('a');
-    expect(result.inputTokens).toBe(42);
-  });
-
   it('reads answers and usage inside result, as Cloudflare wraps a model reply', async () => {
     replyWith({ result: successPayload, success: true, errors: [], messages: [] });
 

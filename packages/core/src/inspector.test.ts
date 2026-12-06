@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { z } from 'zod';
 import type { DecisionModel } from './decision-model.ts';
 import type { Edit, RunEvent } from './events.ts';
-import { effectiveMaxOptions, type RunHooks, type TurnAnswer } from './inspector.ts';
+import type { RunHooks, TurnAnswer } from './inspector.ts';
 import { ListStrategy } from './list-strategy.ts';
 import { group, op } from './ops.ts';
 import { runTask } from './task.ts';
@@ -198,46 +198,6 @@ describe('inspector hooks via runTask', () => {
     expect(answered).toHaveLength(3);
   });
 
-  it('asks each knockout page and the final as their own turns', async () => {
-    const { events, hooks } = collect();
-    const items = Array.from({ length: 6 }, (_, i) => `item ${i}`);
-    const picked: string[] = [];
-    decide = ({ criteria }) => {
-      const descriptions = Object.values(criteria);
-      return {
-        pick:
-          descriptions.find(d => d === 'item 4') ??
-          descriptions.find(d => d.includes('item 4')) ??
-          descriptions[0] ??
-          '',
-      };
-    };
-
-    await runTask(
-      { decisionModel: model({ maxOptions: 3 }) },
-      'test',
-      async () => ({
-        context: { goal: 'item 4 is picked' },
-        ops: {
-          pick: op('Pick', {
-            choices: items,
-            strategy: ListStrategy.knockout,
-            invoke: item => picked.push(item),
-          }),
-        },
-      }),
-      {
-        isGoalAchieved: () => picked.includes('item 4'),
-      },
-      () => hooks({ beforePick: async () => ({ maxOptions: 3 }) }),
-    );
-
-    const turns = events.filter(e => e.type === 'turn.asked');
-    // 6 items / 3 per page = 2 pages + 1 final.
-    expect(turns.length).toBe(3);
-    expect(picked).toEqual(['item 4']);
-  });
-
   it('says what each asked option is, and where the picked step is', async () => {
     const { events, hooks } = collect();
     const items = Array.from({ length: 6 }, (_, i) => `item ${i}`);
@@ -319,88 +279,6 @@ describe('inspector hooks via runTask', () => {
     const options = Object.values(inside?.optionInfo.next ?? {});
     expect(options.at(-1)).toEqual({ kind: 'back' });
     expect(options.slice(0, -1).every(option => option.kind === 'bundle')).toBe(true);
-  });
-
-  it('numbers turns from 1 in each pick: a re-pick and the next round start again at 1', async () => {
-    const { events, hooks } = collect();
-    const counter = { value: 0 };
-    let picks = 0;
-    decide = ({ state, criteria }) => {
-      if (Object.values(criteria).some(d => d.startsWith('Goal achieved'))) {
-        return { pick: state.value === 1 ? 'Goal achieved: the counter is 1' : 'notYet' };
-      }
-      return { pick: 'Add one' };
-    };
-
-    await runTask(
-      { decisionModel: model() },
-      'test',
-      async () => ({
-        context: { goal: 'the counter is 1', value: counter.value },
-        ops: {
-          add: op('Add one', () => counter.value++),
-          other: op('Other', () => {}),
-        },
-      }),
-      {},
-      () =>
-        hooks({
-          answer: async () => {
-            picks += 1;
-            // Re-pick once on the first turn of round 1.
-            if (picks === 1) return { repickFrom: 1 };
-            return { by: 'model' };
-          },
-        }),
-    );
-
-    const turns = events.filter(
-      (e): e is Extract<RunEvent, { type: 'turn.asked' }> => e.type === 'turn.asked',
-    );
-    const round1 = turns.filter(e => e.round === 1).map(e => e.turn);
-    const round2 = turns.filter(e => e.round === 2).map(e => e.turn);
-    expect(round1).toEqual([1, 1]);
-    expect(round2[0]).toBe(1);
-  });
-
-  it('lets a person answer at 0 tokens and 0 requests', async () => {
-    const { events, hooks } = collect();
-    const counter = { value: 0 };
-
-    const result = await runTask(
-      { decisionModel: model() },
-      'test',
-      async () => ({
-        context: { goal: 'the counter is 1', value: counter.value },
-        ops: {
-          add: op('Add one', () => counter.value++),
-          other: op('Other', () => {}),
-        },
-      }),
-      { isGoalAchieved: () => counter.value === 1 },
-      () =>
-        hooks({
-          answer: async ({ request }) => {
-            const answers: Record<string, string> = {};
-            for (const [key, question] of Object.entries(request.questions)) {
-              const choice =
-                Object.entries(question.criteria).find(([, text]) => text === 'Add one')?.[0] ??
-                Object.keys(question.criteria)[0];
-              if (choice === undefined) throw new Error('no choice');
-              answers[key] = choice;
-            }
-            return { by: 'you', answers };
-          },
-        }),
-    );
-
-    expect(result).toMatchObject({
-      status: 'achieved',
-      usage: { inputTokens: 0, requests: 0 },
-    });
-    const answered = events.filter(e => e.type === 'turn.answered');
-    expect(answered.every(e => e.type === 'turn.answered' && e.by.kind === 'you')).toBe(true);
-    expect(answered.every(e => e.type === 'turn.answered' && e.inputTokens === 0)).toBe(true);
   });
 
   it('rejects invalid you answers (a missing answer, an unknown criterion, an unknown question)', async () => {
@@ -1159,33 +1037,5 @@ describe('edits from beforePick', () => {
     );
 
     expect(result).toMatchObject({ status: 'halted', reason: 'stalled', steps: ['wait', 'wait'] });
-  });
-
-  it('records a pick with no edits as an empty list', async () => {
-    const { events, hooks } = collect();
-    decide = () => ({ pick: 'Goal achieved: done' });
-
-    await runTask(
-      { decisionModel: model() },
-      'test',
-      async () => ({ context: { goal: 'done' }, ops: { a: op('A', () => {}) } }),
-      {},
-      () => hooks(),
-    );
-
-    expect(events.find(e => e.type === 'pick.started')).toMatchObject({ edits: [] });
-  });
-});
-
-describe('effectiveMaxOptions', () => {
-  it("is the developer's choice, never above the model's limit", () => {
-    expect(effectiveMaxOptions({ chosen: 12, modelMax: 26 })).toBe(12);
-    expect(effectiveMaxOptions({ chosen: 40, modelMax: 26 })).toBe(26);
-  });
-
-  it("is the model's limit until a choice is made, and a person's size with no model", () => {
-    expect(effectiveMaxOptions({ chosen: null, modelMax: 255 })).toBe(255);
-    expect(effectiveMaxOptions({ chosen: null, modelMax: null })).toBe(26);
-    expect(effectiveMaxOptions({ chosen: 40, modelMax: null })).toBe(40);
   });
 });

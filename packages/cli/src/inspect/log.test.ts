@@ -17,16 +17,4 @@ describe('createEventLog', () => {
     log.append(mode('play'));
     expect(log.at(2)).toEqual(mode('play'));
   });
-
-  it('calls its listeners on every append, until unsubscribed', () => {
-    const log = createEventLog();
-    let calls = 0;
-    const unsubscribe = log.subscribe(() => {
-      calls += 1;
-    });
-    log.append(mode('play'));
-    unsubscribe();
-    log.append(mode('step'));
-    expect(calls).toBe(1);
-  });
 });

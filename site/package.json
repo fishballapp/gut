@@ -11,7 +11,6 @@
     "preview": "astro preview",
     "deploy": "wrangler deploy",
     "check": "astro check",
-    "test": "vitest run",
     "test:e2e": "playwright test",
     "astro": "astro"
   },

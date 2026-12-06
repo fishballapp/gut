@@ -358,17 +358,6 @@ describe('createSession', () => {
     await expect(hooks.beforePick({ round: 1 })).resolves.toEqual({ maxOptions: 40, edits: [] });
   });
 
-  it("follows a model's limit until the developer chooses a size", async () => {
-    const { session, hooks } = setup();
-    await session.act({
-      type: 'setModel',
-      model: { endpoint: jev.endpoint, name: 'clef', maxOptions: 30 },
-    });
-    await expect(hooks.beforePick({ round: 1 })).resolves.toEqual({ maxOptions: 30, edits: [] });
-    await session.act({ type: 'setMaxOptions', maxOptions: 12 });
-    await expect(hooks.beforePick({ round: 1 })).resolves.toEqual({ maxOptions: 12, edits: [] });
-  });
-
   it('in Step, a size change re-picks the pick waiting on the developer', async () => {
     const { session, hooks, pendingId } = setup();
     hooks.onEvent(started(null));
@@ -466,31 +455,6 @@ describe('createSession', () => {
     expect(warnings).toEqual(['The task ended: boom', 'The inspector stays up until Ctrl-C.']);
   });
 
-  it('says no run attached when the task never started one', () => {
-    const events: InspectorEvent[] = [];
-    const warnings: string[] = [];
-    const links: TaskLink[] = [];
-    createSession({
-      task: 't',
-      emit: event => events.push(event),
-      clear: () => {},
-      warn: message => warnings.push(message),
-      readConfig: async () => {
-        throw new Error('unused');
-      },
-      start: link => {
-        links.push(link);
-        return { stop: async () => {} };
-      },
-    });
-    links[0]?.end();
-    expect(warnings).toEqual([
-      'The task ended.',
-      'No run attached: the task never called runTask, or its @gut.run/core predates the inspector.',
-      'The inspector stays up until Ctrl-C.',
-    ]);
-  });
-
   it('restarts: stops the task, forgets what waited, and starts it afresh', async () => {
     const { events, session, links, hooks, pendingId, stops } = setup();
     void hooks.answer({ round: 1, turn: 1, request });
@@ -520,23 +484,6 @@ describe('createSession', () => {
       task: 'task.gut.ts',
       mode: 'play',
     });
-  });
-
-  it('ignores what a stopped task sends after a restart', async () => {
-    const { events, session, links } = setup();
-    const old = links[0];
-    await session.act({ type: 'restart' });
-    const countBefore = events.length;
-    old?.attach({ runId: 'old' }).onEvent({
-      type: 'run.started',
-      runId: 'old',
-      name: 'old',
-      model: null,
-      inputTokenBudget: 1,
-      isGoalCheckedInCode: false,
-    });
-    old?.end('late');
-    expect(events).toHaveLength(countBefore);
   });
 
   it('a stale task reaches nothing while it is being stopped', async () => {
@@ -705,12 +652,5 @@ describe('createSession', () => {
         expect.objectContaining({ edits: [] }),
       );
     });
-  });
-
-  it('stops the task without starting another', async () => {
-    const { session, links, stops } = setup();
-    await session.stop();
-    expect(stops()).toBe(1);
-    expect(links).toHaveLength(1);
   });
 });

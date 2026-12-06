@@ -89,28 +89,24 @@ export type CleanupOptions = {
   readonly ultrafastDir?: string;
   readonly userDataDir?: string;
   readonly server?: { close: () => Promise<void> };
-  readonly killProcess?: (proc: ChildProcess | undefined) => Promise<void>;
-  readonly stopDaemon?: (buName: string, dir?: string, timeoutMs?: number) => void;
-  readonly removeDir?: (dir: string) => void;
 };
 
 export const cleanupResources = async (options: CleanupOptions): Promise<void> => {
-  const killProc = options.killProcess ?? terminateChildProcess;
-  const stopD = options.stopDaemon ?? stopDaemon;
-  const rm = options.removeDir ?? (dir => rmSync(dir, { recursive: true, force: true }));
-
   // 1. Kill and await the uv/Python child and Chromium first (they are ours)
-  await Promise.all([killProc(options.pythonProcess), killProc(options.chromeProcess)]);
+  await Promise.all([
+    terminateChildProcess(options.pythonProcess),
+    terminateChildProcess(options.chromeProcess),
+  ]);
 
   // 2. Stop the daemon with timeout above the harness's own (>= 20s)
   if (options.buName !== undefined) {
-    stopD(options.buName, options.ultrafastDir, 25_000);
+    stopDaemon(options.buName, options.ultrafastDir, 25_000);
   }
 
   // 3. Remove the profile
   if (options.userDataDir !== undefined) {
     try {
-      rm(options.userDataDir);
+      rmSync(options.userDataDir, { recursive: true, force: true });
     } catch {
       // Best effort removal on exit
     }

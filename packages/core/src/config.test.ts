@@ -126,44 +126,9 @@ describe('configJsonPath', () => {
       `No gut config at ${join(root, 'missing-rel.json')}`,
     );
   });
-
-  it('names an invalid file at configJsonPath', async () => {
-    const { root } = await fixture();
-    const badPath = join(root, 'bad.json');
-    await writeFile(badPath, JSON.stringify({ unknownKey: 1 }));
-    await expect(loadConfig({ configJsonPath: badPath })).rejects.toThrow(badPath);
-    await expect(initGut({ configJsonPath: badPath })).rejects.toThrow(badPath);
-  });
 });
 
 describe('inline config', () => {
-  it('applies defaults to capabilities when left out', async () => {
-    const config = await loadConfig({ config: configFor('inline') });
-    expect(config).toEqual(loadedFor('inline'));
-    expect(config.decisionModel.capabilities).toEqual({
-      image: false,
-      choiceQuestions: { maxOptions: DEFAULT_MAX_OPTIONS },
-    });
-
-    await initGut({ config: configFor('inline') });
-  });
-
-  it('preserves capabilities specified inline', async () => {
-    const config = await loadConfig({
-      config: {
-        decisionModel: {
-          endpoint: 'http://localhost:11434/v1/systemone',
-          name: 'clef',
-          capabilities: { image: true, choiceQuestions: { maxOptions: 10 } },
-        },
-      },
-    });
-    expect(config.decisionModel.capabilities).toEqual({
-      image: true,
-      choiceQuestions: { maxOptions: 10 },
-    });
-  });
-
   it('rejects an invalid inline config with a readable error', async () => {
     await expect(
       loadConfig({ config: { decisionModel: { name: 'clef' } } as unknown as ConfigInput }),

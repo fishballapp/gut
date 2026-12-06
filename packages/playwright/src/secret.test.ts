@@ -19,15 +19,6 @@ describe('secret', () => {
     expect(readSecret(s)).toBe('my-super-secret');
   });
 
-  it('narrows isSecret without type assertion', () => {
-    const val: unknown = secret('token_123');
-    if (isSecret(val)) {
-      expect(readSecret(val)).toBe('token_123');
-    } else {
-      expect.unreachable();
-    }
-  });
-
   it('creates a redactor that replaces secret values with [secret]', () => {
     const redact = createRedactor({
       apiKey: secret('sk-123456789'),

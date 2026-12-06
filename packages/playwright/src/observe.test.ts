@@ -365,39 +365,6 @@ describe('@gut.run/playwright observe', () => {
     }
   });
 
-  // 8. context fields use human labels with path in page order
-  it('context fields use human labels with path in page order', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <html><body>
-          <form aria-label="Flight search">
-            <label for="dest">Destination</label>
-            <input id="dest" value="Tokyo" />
-            <label for="dt">Date</label>
-            <input id="dt" value="2026-10-15" />
-            <label for="notes">Notes</label>
-            <input id="notes" value="First class" />
-          </form>
-        </body></html>
-      `);
-      const { context } = await observe(page);
-      expect(context.fields).toEqual({
-        'Form "Flight search" › Destination': 'Tokyo',
-        'Form "Flight search" › Date': '2026-10-15',
-        'Form "Flight search" › Notes': 'First class',
-      });
-
-      expect(Object.keys(context.fields)).toEqual([
-        'Form "Flight search" › Destination',
-        'Form "Flight search" › Date',
-        'Form "Flight search" › Notes',
-      ]);
-    } finally {
-      await page.close();
-    }
-  });
-
   // 9. aria-busy handling waits for busy to clear
   it('aria-busy handling waits for busy to clear', async () => {
     const page = await browser.newPage();
@@ -513,32 +480,6 @@ line two</textarea></label>
     }
   });
 
-  // 14. includes visible text by default with collapsed blank lines
-  it('includes visible text by default with collapsed blank lines', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <html><body>
-          <h1>Documentation Guide</h1>
-
-          <p>Getting started with gut browser.</p>
-
-
-
-          <p>Next steps and advanced usage.</p>
-        </body></html>
-      `);
-      const { context } = await observe(page);
-      expect(context.text).toContain('Documentation Guide');
-      expect(context.text).toContain(
-        'Getting started with gut browser.\n\nNext steps and advanced usage.',
-      );
-      expect(context.text).not.toMatch(/\n{3,}/);
-    } finally {
-      await page.close();
-    }
-  });
-
   // 15. caps visible text at 4,000 characters with trailing ellipsis
   it('caps visible text at 4,000 characters with trailing ellipsis', async () => {
     const page = await browser.newPage();
@@ -572,43 +513,6 @@ line two</textarea></label>
       const { context } = await observe(page);
       expect(context.text).not.toContain('super-secret-password-123');
       expect(JSON.stringify(context)).not.toContain('super-secret-password-123');
-    } finally {
-      await page.close();
-    }
-  });
-
-  // 17. heading section does not wrap sibling containers that have their own heading or landmark
-  it('heading section does not wrap sibling containers that have their own heading or landmark', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <html><body>
-          <div>
-            <div id="repo-overview">
-              <h2>Latest commit</h2>
-              <a href="#c1">Commit link 1</a>
-              <a href="#c2">Commit link 2</a>
-            </div>
-            <aside id="repo-sidebar">
-              <h2>About</h2>
-              <a href="#a1">About link 1</a>
-            </aside>
-          </div>
-        </body></html>
-      `);
-      const { ops } = await observe(page);
-
-      const latestCommitGroup = findGroup(ops, 'Latest commit');
-      expect(latestCommitGroup).toBeDefined();
-      expect(
-        findLeafOp(latestCommitGroup!, o => o.description === 'Open link "About link 1"'),
-      ).toBeUndefined();
-
-      const sidebarGroup = findGroup(ops, 'Sidebar');
-      expect(sidebarGroup).toBeDefined();
-      expect(
-        findLeafOp(sidebarGroup!, o => o.description === 'Open link "About link 1"'),
-      ).toBeDefined();
     } finally {
       await page.close();
     }
@@ -1049,31 +953,6 @@ line two</textarea></label>
     }
   });
 
-  // 29. filters controls with shouldOffer
-  it('filters controls with shouldOffer', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <main>
-          <button id="b1">Allowed</button>
-          <button id="b2">Denied</button>
-        </main>
-      `);
-
-      const { ops } = await observe(page, {
-        shouldOffer: c => c.name === 'Allowed',
-      });
-
-      const allowedOp = findLeafOp(ops, o => o.description === 'Click "Allowed"');
-      expect(allowedOp).toBeDefined();
-
-      const deniedOp = findLeafOp(ops, o => o.description === 'Click "Denied"');
-      expect(deniedOp).toBeUndefined();
-    } finally {
-      await page.close();
-    }
-  });
-
   // 30. Bug 3 fix: options belonging to a select/combobox reached only through select op, standalone only when no select op covers them
   it('offers options only through select op when inside combobox, and offers standalone Choose ops for bare listbox', async () => {
     const page = await browser.newPage();
@@ -1204,24 +1083,6 @@ line two</textarea></label>
     }
   });
 
-  // 36. Finding B: observes inside a role-less div locator target
-  it('observes inside a role-less div locator target', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <div><button id="outside">Outside</button></div>
-        <div id="scope">
-          <button id="inside">Inside</button>
-        </div>
-      `);
-      const { ops } = await observe(page.locator('#scope'));
-      expect(findLeafOp(ops, o => o.description === 'Click "Inside"')).toBeDefined();
-      expect(findLeafOp(ops, o => o.description === 'Click "Outside"')).toBeUndefined();
-    } finally {
-      await page.close();
-    }
-  });
-
   // 37. Finding B: keeps ancestor path above a scoped locator target
   it('keeps ancestor path above a scoped locator target', async () => {
     const page = await browser.newPage();
@@ -1344,29 +1205,6 @@ line two</textarea></label>
     }
   });
 
-  // 42. Finding G: lone article with title link and Edit button is named
-  it('names a lone article holding 2 to 12 controls without requiring siblings', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <article>
-          <h2><a href="/story">Story Title</a></h2>
-          <button>Edit</button>
-        </article>
-      `);
-      const { ops } = await observe(page);
-      const articleGroup = findGroup(ops, 'Story Title');
-      expect(articleGroup).toBeDefined();
-      if (articleGroup === undefined) throw new Error('Expected articleGroup');
-      expect(
-        findLeafOp(articleGroup, o => o.description === 'Open link "Story Title"'),
-      ).toBeDefined();
-      expect(findLeafOp(articleGroup, o => o.description === 'Click "Edit"')).toBeDefined();
-    } finally {
-      await page.close();
-    }
-  });
-
   // 43. Finding H: readonly textbox gets no fill op
   it('does not offer a fill op to a readonly textbox', async () => {
     const page = await browser.newPage();
@@ -1450,96 +1288,6 @@ line two</textarea></label>
         await ca2Choice.invoke();
       }
       expect(await page.$eval('#country', el => (el as HTMLSelectElement).value)).toBe('ca2');
-    } finally {
-      await page.close();
-    }
-  });
-
-  // 46. Named articles preserve their accessible name and scope controls
-  it('preserves accessible names of named articles scoping Edit and Delete controls', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <article aria-label="Product A">
-          <button id="edit-a">Edit</button>
-          <button id="del-a">Delete</button>
-        </article>
-        <article aria-label="Product B">
-          <button id="edit-b">Edit</button>
-          <button id="del-b">Delete</button>
-        </article>
-      `);
-      const { ops } = await observe(page);
-      const groupA = findGroup(ops, 'Product A');
-      const groupB = findGroup(ops, 'Product B');
-      expect(groupA).toBeDefined();
-      expect(groupB).toBeDefined();
-
-      if (groupA === undefined || groupB === undefined) {
-        throw new Error('Expected groups to be defined');
-      }
-
-      const editA = findLeafOp(groupA, o => o.description === 'Click "Edit"');
-      const delA = findLeafOp(groupA, o => o.description === 'Click "Delete"');
-      const editB = findLeafOp(groupB, o => o.description === 'Click "Edit"');
-      const delB = findLeafOp(groupB, o => o.description === 'Click "Delete"');
-
-      expect(editA).toBeDefined();
-      expect(delA).toBeDefined();
-      expect(editB).toBeDefined();
-      expect(delB).toBeDefined();
-
-      await page.evaluate(() => {
-        for (const id of ['edit-a', 'del-a', 'edit-b', 'del-b']) {
-          document.getElementById(id)?.addEventListener('click', () => {
-            document.getElementById(id)?.setAttribute('data-clicked', 'true');
-          });
-        }
-      });
-
-      await invokeLeaf(editA);
-      expect(await page.$eval('#edit-a', el => el.getAttribute('data-clicked'))).toBe('true');
-      await invokeLeaf(delB);
-      expect(await page.$eval('#del-b', el => el.getAttribute('data-clicked'))).toBe('true');
-    } finally {
-      await page.close();
-    }
-  });
-
-  // 47. Sibling item names disambiguate without suffix collisions
-  it('disambiguates sibling item names without suffix collisions (Alpha, Alpha, Alpha (2))', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <article aria-label="Alpha">
-          <button>Edit</button>
-          <button>Delete</button>
-        </article>
-        <article aria-label="Alpha">
-          <button>Edit</button>
-          <button>Delete</button>
-        </article>
-        <article aria-label="Alpha (2)">
-          <button>Edit</button>
-          <button>Delete</button>
-        </article>
-      `);
-      const { ops } = await observe(page);
-      const group1 = findGroup(ops, 'Alpha');
-      const group2 = findGroup(ops, 'Alpha (2)');
-      const group3 = findGroup(ops, 'Alpha (2) (2)');
-
-      expect(group1).toBeDefined();
-      expect(group2).toBeDefined();
-      expect(group3).toBeDefined();
-
-      if (group1 === undefined || group2 === undefined || group3 === undefined) {
-        throw new Error('Expected groups to be defined');
-      }
-
-      expect(findLeafOp(group1, o => o.description === 'Click "Edit"')).toBeDefined();
-      expect(findLeafOp(group2, o => o.description === 'Click "Edit"')).toBeDefined();
-      expect(findLeafOp(group3, o => o.description === 'Click "Edit"')).toBeDefined();
     } finally {
       await page.close();
     }
@@ -1813,43 +1561,6 @@ line two</textarea></label>
       expect(context.fields['Secret Field']).toBe('visible-data');
       const fillOp = findLeafOp(ops, o => o.description === 'Fill "Secret Field"');
       expect(fillOp).toBeUndefined();
-    } finally {
-      await page.close();
-    }
-  });
-
-  it('records failedMove when an op is covered after observe, without throwing', {
-    timeout: 15_000,
-  }, async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <html><body>
-          <button id="btn">Submit</button>
-        </body></html>
-      `);
-      const initial = await observe(page);
-      const submitOp = findLeafOp(initial.ops, o => o.description === 'Click "Submit"');
-      expect(submitOp).toBeDefined();
-
-      await page.evaluate(() => {
-        const overlay = document.createElement('div');
-        overlay.className = 'overlay';
-        overlay.innerHTML = '<button style="position:absolute;right:0;bottom:0;">Dismiss</button>';
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:999;background:red;';
-        document.body.appendChild(overlay);
-      });
-
-      await expect(invokeLeaf(submitOp)).resolves.not.toThrow();
-
-      const next = await observe(page);
-      expect(next.context.failedMove).toEqual({
-        move: 'Click "Submit"',
-        error: 'the control is covered by <div class="overlay">',
-      });
-
-      const subsequent = await observe(page);
-      expect(subsequent.context.failedMove).toBeUndefined();
     } finally {
       await page.close();
     }

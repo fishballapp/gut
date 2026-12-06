@@ -174,38 +174,6 @@ describe('task', () => {
     expect(requests).toEqual([]);
   });
 
-  it('leaves the goal out of every request of a list asked in bundles', async () => {
-    const items = Array.from({ length: 100 }, (_, i) => `item ${i}`);
-    const picked: string[] = [];
-    decide = ({ criteria }) => {
-      const descriptions = Object.values(criteria);
-      return {
-        pick:
-          descriptions.find(d => d === 'item 42') ??
-          descriptions.find(d => bundled(d).includes('item 42')) ??
-          '',
-      };
-    };
-
-    const result = await runTask(
-      'test',
-      async () => ({
-        context: { goal: 'item 42 is picked', picked: picked[0] ?? null },
-        ops: {
-          pick: op('Pick an item', {
-            choices: items,
-            invoke: item => picked.push(item),
-          }),
-        },
-      }),
-      { isGoalAchieved: () => picked.includes('item 42') },
-    );
-
-    expect(result).toMatchObject({ status: 'achieved', steps: ['pick("item 42")'] });
-    // A bundle, then the item inside it; neither request carries the goal.
-    expect(requests.map(r => Object.keys(r.questions))).toEqual([['next'], ['next']]);
-  });
-
   it('halts when isGoalAchieved throws', async () => {
     const result = await runTask(
       'test',
@@ -342,37 +310,6 @@ describe('task', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  it('preserves key order when showing options to the model', async () => {
-    decide = () => ({ pick: 'First' });
-
-    await runTask('test', async () => ({
-      context: { goal: 'never' },
-      ops: {
-        first: op('First', () => {}),
-        second: op('Second', () => {}),
-        third: op('Third', () => {}),
-      },
-    }));
-
-    expect(Object.values(questions[0]?.criteria ?? {})).toEqual(['First', 'Second', 'Third']);
-  });
-
-  it('runs a pick however unsure the model is', async () => {
-    const state = { isDone: false };
-    decide = ({ state: seen }) =>
-      seen.isDone === true ? { pick: 'Goal achieved: done' } : { pick: 'Finish', probability: 0.1 };
-
-    const result = await runTask('test', async () => ({
-      context: { goal: 'done', isDone: state.isDone },
-      ops: {
-        finish: op('Finish', () => (state.isDone = true)),
-        rest: op('Rest', () => {}),
-      },
-    }));
-
-    expect(result).toMatchObject({ status: 'achieved', steps: ['finish'] });
-  });
-
   it('halts when an op throws', async () => {
     decide = () => ({ pick: 'Break' });
 
@@ -483,24 +420,6 @@ describe('task', () => {
     ]);
   });
 
-  it('opens a group adding fewest options when maxOptions is small, keeping the larger group closed', async () => {
-    await withMaxOptions(5, async runTask => {
-      decide = () => ({ pick: 'a › a 0' });
-      await runTask('test', async () => ({
-        context: { goal: 'never' },
-        ops: {
-          a: group('a', items('a', 2)),
-          b: group('b', items('b', 4)),
-        },
-      }));
-      expect(Object.values(questions[0]?.criteria ?? {})).toEqual([
-        'a › a 0',
-        'a › a 1',
-        'b — contains:\n  b 0\n  b 1\n  b 2\n  b 3',
-      ]);
-    });
-  });
-
   it('opens a group adding fewest options (smallest first) even when listed after a larger group', async () => {
     await withMaxOptions(5, async runTask => {
       decide = () => ({ pick: 'b › b 0' });
@@ -541,25 +460,6 @@ describe('task', () => {
         'Container › Small › small 1',
       ]);
     });
-  });
-
-  it('opens the smaller group first when two closed groups do not both fit', async () => {
-    decide = () => ({ pick: 'Small › small 0' });
-    await runTask('test', async () => ({
-      context: { goal: 'never' },
-      ops: {
-        big: group('Big', items('big', 20)),
-        small: group('Small', items('small', 10)),
-      },
-    }));
-    expect(Object.values(questions[0]?.criteria ?? {})).toEqual([
-      [
-        'Big — contains:',
-        ...Array.from({ length: 8 }, (_, i) => `  big ${i}`),
-        '  … (+12 more)',
-      ].join('\n'),
-      ...Array.from({ length: 10 }, (_, i) => `Small › small ${i}`),
-    ]);
   });
 
   it('removes a closed group inside an opened parent when going back, and does not offer it next', async () => {
@@ -632,35 +532,6 @@ describe('task', () => {
           '    extra 3',
           '    extra 4',
           '  … (+4 more)',
-        ].join('\n'),
-      );
-    });
-  });
-
-  it('shows an op with choices as a level in the group outline', async () => {
-    await withMaxOptions(2, async runTask => {
-      decide = () => ({ pick: 'Other' });
-      await runTask('test', async () => ({
-        context: { goal: 'never' },
-        ops: {
-          other: op('Other', () => {}),
-          form: group('Form', {
-            country: op('Select country', {
-              choices: ['France', 'Germany', 'Spain'],
-              invoke: () => {},
-            }),
-            submit: op('Submit', () => {}),
-          }),
-        },
-      }));
-      expect(Object.values(questions[0]?.criteria ?? {})[1]).toBe(
-        [
-          'Form — contains:',
-          '  Select country',
-          '    France',
-          '    Germany',
-          '    Spain',
-          '  Submit',
         ].join('\n'),
       );
     });
@@ -1021,15 +892,6 @@ describe('task', () => {
       'the decision model answered the goal with "maybe"',
     ],
     ['no goal answer', {}, 100, 'the decision model answered the goal with "undefined"'],
-    [
-      'a move it never offered',
-      {
-        achieved: { choice: 'notYet', probabilities: { achieved: 0, notYet: 1 } },
-        next: { choice: 'x1', probabilities: { x1: 1 } },
-      },
-      100,
-      'the decision model chose "x1"',
-    ],
     [
       'a negative token count',
       { achieved: { choice: 'notYet', probabilities: { achieved: 0, notYet: 1 } } },

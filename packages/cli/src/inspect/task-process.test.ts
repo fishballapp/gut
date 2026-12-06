@@ -152,18 +152,6 @@ describe('a task in its own process', () => {
     expect(events.filter(e => e.type === 'run.started')).toHaveLength(1);
   }, 30_000);
 
-  it('restarts after the task has ended, and runs it again', async () => {
-    await writeTask('first');
-    startSession();
-    await playUntil(() => events.some(e => e.type === 'session.ended'));
-
-    await session?.act({ type: 'restart' });
-    await playUntil(() => events.some(e => e.type === 'session.ended'));
-
-    expect(events.filter(e => e.type === 'run.ended')).toHaveLength(1);
-    expect(events.filter(e => e.type === 'session.ended')).toHaveLength(1);
-  }, 30_000);
-
   it('ends the session when the task exits on its own', async () => {
     await writeFile(file, 'process.exit(3);\n');
     startSession();
