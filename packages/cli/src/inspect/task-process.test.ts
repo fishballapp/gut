@@ -1,8 +1,10 @@
 // A real task process: forked from this CLI, its runs reach the session over IPC, and a restart
 // starts the task again from its current code.
 
-import { fork } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { type ChildProcess, fork } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +21,9 @@ let dir: string;
 let file: string;
 let events: InspectorEvent[];
 let warnings: string[];
-let session: ReturnType<typeof createSession>;
+let session: ReturnType<typeof createSession> | undefined;
+let eventSignal = Promise.withResolvers<void>();
+const rawChildren: ChildProcess[] = [];
 
 /** Writes the task: one run whose context carries `label`, done once its one op has run. */
 const writeTask = (label: string) =>
@@ -36,27 +40,25 @@ await runTask(
 `,
   );
 
-const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
 /** An open decision's id and what it is, or undefined when none waits. */
 const openDecision = () => {
   const resolved = new Set(events.flatMap(e => (e.type === 'decision.resolved' ? [e.id] : [])));
   return events.findLast(e => e.type === 'decision.pending' && !resolved.has(e.id));
 };
 
-/** Answers whatever waits, the way a person would, until `done`; fails after 15 seconds. */
+/** Answers whatever waits, the way a person would, until `done`. */
 const playUntil = async (done: () => boolean) => {
-  const deadline = Date.now() + 15_000;
+  const activeSession = session;
+  if (activeSession === undefined) throw new Error('session not started');
   while (!done()) {
-    if (Date.now() > deadline) throw new Error(`timed out; events: ${JSON.stringify(events)}`);
     const decision = openDecision();
     if (decision?.type !== 'decision.pending') {
-      await sleep(20);
+      await eventSignal.promise;
       continue;
     }
     const { on } = decision;
     if (on.kind === 'step') {
-      await session.act({ type: 'run', decision: decision.id });
+      await activeSession.act({ type: 'run', decision: decision.id });
       continue;
     }
     const turn = events.findLast(
@@ -69,7 +71,7 @@ const playUntil = async (done: () => boolean) => {
         Object.keys(question.criteria)[0] ?? '',
       ]),
     );
-    await session.act({ type: 'answer', decision: decision.id, answers });
+    await activeSession.act({ type: 'answer', decision: decision.id, answers });
   }
 };
 
@@ -78,7 +80,11 @@ const startSession = () => {
   const links: TaskLink[] = [];
   session = createSession({
     task: file,
-    emit: event => events.push(event),
+    emit: event => {
+      events.push(event);
+      eventSignal.resolve();
+      eventSignal = Promise.withResolvers<void>();
+    },
     clear: () => events.splice(0),
     warn: message => warnings.push(message),
     readConfig: async () => {
@@ -97,10 +103,20 @@ beforeEach(async () => {
   file = join(dir, 'task.gut.ts');
   events = [];
   warnings = [];
+  session = undefined;
+  eventSignal = Promise.withResolvers<void>();
 });
 
 afterEach(async () => {
-  await session.stop();
+  await session?.stop();
+  session = undefined;
+  for (const child of rawChildren.splice(0)) {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, 'exit');
+      child.kill('SIGKILL');
+      await exited;
+    }
+  }
   await rm(dir, { recursive: true });
 });
 
@@ -126,7 +142,7 @@ describe('a task in its own process', () => {
 
     // The task's code is edited while its run waits in Step; the restart loads the edit.
     await writeTask('second');
-    await session.act({ type: 'restart' });
+    await session?.act({ type: 'restart' });
     expect(events.at(0)).toMatchObject({ type: 'session.started', mode: 'step' });
     await playUntil(() => events.some(e => e.type === 'round.observed'));
 
@@ -141,7 +157,7 @@ describe('a task in its own process', () => {
     startSession();
     await playUntil(() => events.some(e => e.type === 'session.ended'));
 
-    await session.act({ type: 'restart' });
+    await session?.act({ type: 'restart' });
     await playUntil(() => events.some(e => e.type === 'session.ended'));
 
     expect(events.filter(e => e.type === 'run.ended')).toHaveLength(1);
@@ -161,21 +177,14 @@ describe('a task in its own process', () => {
 });
 
 /** A task process forked directly, so the test holds its channel itself. */
-const forkRaw = () =>
-  fork(ENTRY, ['run', '--', file], {
+const forkRaw = () => {
+  const child = fork(ENTRY, ['run', '--', file], {
     env: { ...process.env, [CHILD_ENV]: '1' },
     execArgv: process.execArgv,
   });
-
-/** Whether the child exits within `ms`. */
-const exitsWithin = (child: ReturnType<typeof forkRaw>, ms: number) =>
-  new Promise<boolean>(resolve => {
-    const timer = setTimeout(() => resolve(false), ms);
-    child.once('exit', () => {
-      clearTimeout(timer);
-      resolve(true);
-    });
-  });
+  rawChildren.push(child);
+  return child;
+};
 
 /** Resolves once the child has said its task ended. */
 const sawEnd = (child: ReturnType<typeof forkRaw>) =>
@@ -187,20 +196,48 @@ const sawEnd = (child: ReturnType<typeof forkRaw>) =>
     });
   });
 
+const readSocketReply = (port: number) =>
+  new Promise<string>((resolve, reject) => {
+    const socket = connect(port, '127.0.0.1');
+    let received = '';
+    socket.setEncoding('utf8');
+    socket.on('data', chunk => {
+      received += chunk;
+    });
+    socket.on('end', () => resolve(received));
+    socket.on('error', reject);
+  });
+
 describe('the task process after the task ends', () => {
   it('exits by itself when nothing of the task is left running', async () => {
     await writeFile(file, 'export {};\n');
     const child = forkRaw();
+    const exited = once(child, 'exit');
     await sawEnd(child);
-    expect(await exitsWithin(child, 10_000)).toBe(true);
+    await exited;
+    expect(child.exitCode).toBe(0);
   }, 30_000);
 
-  it('stays while the task has timers, and exits when the CLI goes away', async () => {
-    await writeFile(file, 'setInterval(() => {}, 1000);\n');
+  it('stays while the task keeps a handle open, and exits when the CLI goes away', async () => {
+    const portFile = join(dir, 'port');
+    await writeFile(
+      file,
+      `import { writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+const server = createServer(socket => socket.end('alive'));
+await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+const address = server.address();
+if (address === null || typeof address === 'string') throw new Error('no port');
+writeFileSync(${JSON.stringify(portFile)}, String(address.port));
+`,
+    );
     const child = forkRaw();
     await sawEnd(child);
-    expect(await exitsWithin(child, 1_000)).toBe(false);
+    const port = Number(await readFile(portFile, 'utf8'));
+    expect(await readSocketReply(port)).toBe('alive');
+    expect(child.exitCode).toBeNull();
+    const exited = once(child, 'exit');
     child.disconnect();
-    expect(await exitsWithin(child, 10_000)).toBe(true);
+    await exited;
   }, 30_000);
 });

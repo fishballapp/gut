@@ -38,19 +38,20 @@ const playheadOf = (page: Page): Promise<Playhead> =>
  * the pixel. Polled, not timed, so a slow machine only takes longer.
  */
 const settle = async (page: Page) => {
+  let previous: Playhead | undefined;
   await expect
     .poll(
       async () => {
-        const before = await playheadOf(page);
-        await page.waitForTimeout(400);
-        const after = await playheadOf(page);
-        return (
-          after.scrolled === before.scrolled &&
-          Math.abs(after.played - before.played) < 0.5 &&
-          Math.abs(after.played - after.scrolled) <= 1
-        );
+        const current = await playheadOf(page);
+        const isSettled =
+          previous !== undefined &&
+          current.scrolled === previous.scrolled &&
+          Math.abs(current.played - previous.played) < 0.5 &&
+          Math.abs(current.played - current.scrolled) <= 1;
+        previous = current;
+        return isSettled;
       },
-      { timeout: 15_000 },
+      { intervals: [400], timeout: 15_000 },
     )
     .toBe(true);
 };
@@ -286,7 +287,7 @@ test.describe('on a desktop', () => {
         deltaX: 0,
         deltaY: 100,
       });
-      await page.waitForTimeout(60);
+      await nextFrames(page);
     }
     await settle(page);
     expectPinnedAndTrailing(await framesOf(page), runway, 'down');

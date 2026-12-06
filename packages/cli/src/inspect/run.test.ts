@@ -1,13 +1,12 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { runInspected } from './run.ts';
-
-// The page needn't be built for this: where it lives is all the server needs.
-vi.mock('./page-root.ts', () => ({ inspectorRoot: () => tmpdir() }));
+import type { TaskProcess } from './session.ts';
+import { forkTask } from './task-process.ts';
 
 const ENTRY = fileURLToPath(new URL('../bin/cli.ts', import.meta.url));
 
@@ -23,12 +22,11 @@ afterEach(async () => {
 
 describe('runInspected', () => {
   it('stops the task when the port is taken, so nothing keeps running', async () => {
-    const marker = join(dir, 'ran');
     const file = join(dir, 'task.ts');
-    // The task would leave a marker after 1.5 seconds, if it were still alive.
+    // A referenced listening socket keeps the task process alive until stopped.
     await writeFile(
       file,
-      `setTimeout(() => import('node:fs').then(fs => fs.writeFileSync(${JSON.stringify(marker)}, 'x')), 1500);\n`,
+      "import { createServer } from 'node:net';\ncreateServer().listen(0, '127.0.0.1');\n",
     );
     // Tools that scan local ports connect here too, and an unread socket would keep `close` waiting.
     const taken = createServer(socket => socket.destroy());
@@ -36,13 +34,34 @@ describe('runInspected', () => {
     const address = taken.address();
     if (address === null || typeof address === 'string') throw new Error('no port');
 
+    let spawned: TaskProcess | undefined;
+    let isStopStarted = false;
+    let isStopCompleted = false;
+
     try {
       await expect(
-        runInspected(file, [], { entry: ENTRY, port: address.port, open: false }),
+        runInspected(file, [], {
+          entry: ENTRY,
+          port: address.port,
+          open: false,
+          root: tmpdir(),
+          start: link => {
+            const child = forkTask({ entry: ENTRY, file, args: [], link, warn: () => {} });
+            spawned = child;
+            return {
+              stop: async () => {
+                isStopStarted = true;
+                await child.stop();
+                isStopCompleted = true;
+              },
+            };
+          },
+        }),
       ).rejects.toThrow(/EADDRINUSE/);
-      await new Promise(resolve => setTimeout(resolve, 2500));
-      await expect(readFile(marker, 'utf8')).rejects.toThrow();
+      expect(isStopStarted).toBe(true);
+      expect(isStopCompleted).toBe(true);
     } finally {
+      if (!isStopCompleted) await spawned?.stop();
       await new Promise(resolve => taken.close(resolve));
     }
   }, 30_000);

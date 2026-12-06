@@ -44,8 +44,8 @@ afterEach(async () => {
   await rm(root, { recursive: true });
 });
 
-/** Reads `count` events from the stream, with their ids. */
-const readEvents = async (count: number, headers: Record<string, string> = {}) => {
+/** Opens the event stream and reads parsed events in order with their ids. */
+const openEventStream = async (headers: Record<string, string> = {}) => {
   const controller = new AbortController();
   const response = await fetch(`${origin}/api/events?token=${TOKEN}`, {
     headers,
@@ -54,23 +54,35 @@ const readEvents = async (count: number, headers: Record<string, string> = {}) =
   const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
   if (reader === undefined) throw new Error('no body');
   let text = '';
-  const events: { id: number; event: unknown }[] = [];
-  while (events.length < count) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    text += value;
-    const blocks = text.split('\n\n');
-    text = blocks.pop() ?? '';
-    for (const block of blocks) {
-      const id = /^id: (\d+)$/m.exec(block)?.[1];
-      const data = /^data: (.*)$/m.exec(block)?.[1];
-      if (id !== undefined && data !== undefined) {
-        events.push({ id: Number(id), event: JSON.parse(data) });
+  const buffer: { id: number; event: unknown }[] = [];
+  const read = async (count: number) => {
+    while (buffer.length < count) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += value;
+      const blocks = text.split('\n\n');
+      text = blocks.pop() ?? '';
+      for (const block of blocks) {
+        const id = /^id: (\d+)$/m.exec(block)?.[1];
+        const data = /^data: (.*)$/m.exec(block)?.[1];
+        if (id !== undefined && data !== undefined) {
+          buffer.push({ id: Number(id), event: JSON.parse(data) });
+        }
       }
     }
+    return buffer.splice(0, count);
+  };
+  return { read, close: () => controller.abort() };
+};
+
+/** Reads `count` events from the stream, with their ids. */
+const readEvents = async (count: number, headers: Record<string, string> = {}) => {
+  const stream = await openEventStream(headers);
+  try {
+    return await stream.read(count);
+  } finally {
+    stream.close();
   }
-  controller.abort();
-  return events;
 };
 
 const postAction = (body: string, token = TOKEN) =>
@@ -100,14 +112,17 @@ describe('the inspector server', () => {
   it('replays the whole log to a new client, then streams what comes', async () => {
     log.append(mode('play'));
     log.append(mode('step'));
-    const reading = readEvents(3);
-    await new Promise(resolve => setTimeout(resolve, 50));
-    log.append(mode('play'));
-    expect(await reading).toEqual([
-      { id: 0, event: mode('play') },
-      { id: 1, event: mode('step') },
-      { id: 2, event: mode('play') },
-    ]);
+    const stream = await openEventStream();
+    try {
+      expect(await stream.read(2)).toEqual([
+        { id: 0, event: mode('play') },
+        { id: 1, event: mode('step') },
+      ]);
+      log.append(mode('play'));
+      expect(await stream.read(1)).toEqual([{ id: 2, event: mode('play') }]);
+    } finally {
+      stream.close();
+    }
   });
 
   it('resumes after Last-Event-ID', async () => {
@@ -164,16 +179,28 @@ describe('the inspector server', () => {
 
   it('keeps streaming to a reader while another client stops reading', async () => {
     const { port } = new URL(origin);
+    const stalledSubscribed = Promise.withResolvers<void>();
+    const originalSubscribe = log.subscribe;
+    log.subscribe = listener => {
+      log.subscribe = originalSubscribe;
+      const unsubscribe = originalSubscribe(listener);
+      stalledSubscribed.resolve();
+      return unsubscribe;
+    };
     // A client that asks for the stream and never reads it.
     const stalled = connect(Number(port), '127.0.0.1');
-    stalled.write(`GET /api/events?token=${TOKEN} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
-    stalled.pause();
-    await new Promise(resolve => setTimeout(resolve, 50));
-    const big: InspectorEvent = { type: 'session.ended', error: 'x'.repeat(64 * 1024) };
-    const count = 200; // ~13 MB, far past any socket buffer
-    for (let i = 0; i < count; i++) log.append(big);
-    const events = await readEvents(count);
-    expect(events).toHaveLength(count);
-    stalled.destroy();
+    try {
+      stalled.write(`GET /api/events?token=${TOKEN} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n\r\n`);
+      stalled.pause();
+      await stalledSubscribed.promise;
+      const big: InspectorEvent = { type: 'session.ended', error: 'x'.repeat(64 * 1024) };
+      const count = 200; // ~13 MB, far past any socket buffer
+      for (let i = 0; i < count; i++) log.append(big);
+      const events = await readEvents(count);
+      expect(events).toHaveLength(count);
+    } finally {
+      log.subscribe = originalSubscribe;
+      stalled.destroy();
+    }
   });
 });

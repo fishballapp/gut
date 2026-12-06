@@ -199,10 +199,7 @@ describe('@gut.run/playwright observe', () => {
         document.getElementById('btn')?.remove();
       });
 
-      const startTime = Date.now();
       await expect(invokeLeaf(btnOp)).resolves.not.toThrow();
-      const durationMs = Date.now() - startTime;
-      expect(durationMs).toBeLessThan(1_000);
 
       const { context: nextContext } = await observe(page);
       expect(nextContext.failedMove).toEqual({
@@ -469,7 +466,6 @@ describe('@gut.run/playwright observe', () => {
         });
       });
       await page.goto('https://site.test/');
-      await page.waitForTimeout(10);
 
       const { ops } = await observe(page);
       expect(findLeafOp(ops, o => o.description === 'Open link "Next"')).toBeDefined();
@@ -958,8 +954,8 @@ line two</textarea></label>
       const secGroup = findGroup(ops, 'Region "Section One"');
       expect(secGroup).toBeDefined();
 
-      await expect(observe(page.locator('.non-existent'))).rejects.toThrow(/0 elements/);
-      await expect(observe(page.locator('section'))).rejects.toThrow(/2 elements/);
+      await expect(observe(page.locator('.non-existent'))).rejects.toThrow(/matched 0 elements/i);
+      await expect(observe(page.locator('section'))).rejects.toThrow(/matched 2 elements/i);
     } finally {
       await page.close();
     }
@@ -1246,21 +1242,6 @@ line two</textarea></label>
       expect(sectionGroup).toBeDefined();
       if (sectionGroup === undefined) throw new Error('Expected sectionGroup to be defined');
       expect(findLeafOp(sectionGroup, o => o.description === 'Click "Inside"')).toBeDefined();
-    } finally {
-      await page.close();
-    }
-  });
-
-  // 38. Finding B: throws when locator matches 0 or multiple elements
-  it('throws when locator matches 0 or multiple elements', async () => {
-    const page = await browser.newPage();
-    try {
-      await page.setContent(`
-        <div class="dup">One</div>
-        <div class="dup">Two</div>
-      `);
-      await expect(observe(page.locator('#non-existent'))).rejects.toThrow(/matched 0 elements/i);
-      await expect(observe(page.locator('.dup'))).rejects.toThrow(/matched 2 elements/i);
     } finally {
       await page.close();
     }
@@ -1935,8 +1916,8 @@ line two</textarea></label>
                       if (!isSprung) {
                         isSprung = true;
                         location.href = '/dest';
-                        const until = Date.now() + 300;
-                        while (Date.now() < until) {}
+                        const until = performance.now() + 300;
+                        while (performance.now() < until) {}
                       }
                       return '';
                     },

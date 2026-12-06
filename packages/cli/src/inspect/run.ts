@@ -10,7 +10,7 @@ import type { DecisionModel } from '@gut.run/core/inspector';
 import { createEventLog } from './log.ts';
 import { inspectorRoot } from './page-root.ts';
 import { startServer } from './server.ts';
-import { createSession } from './session.ts';
+import { createSession, type TaskLink, type TaskProcess } from './session.ts';
 import { forkTask } from './task-process.ts';
 
 /** How each platform opens a URL in the default browser. */
@@ -41,9 +41,20 @@ const say = (line: string) => {
 export const runInspected = async (
   file: string,
   args: string[],
-  { entry, port, open }: { entry: string; port: number; open: boolean },
+  {
+    entry,
+    port,
+    open,
+    root = inspectorRoot(),
+    start,
+  }: {
+    entry: string;
+    port: number;
+    open: boolean;
+    root?: string;
+    start?: (link: TaskLink) => TaskProcess;
+  },
 ) => {
-  const root = inspectorRoot();
   const log = createEventLog();
   const session = createSession({
     task: file,
@@ -51,7 +62,7 @@ export const runInspected = async (
     clear: log.clear,
     warn: say,
     readConfig: readConfigModel,
-    start: link => forkTask({ entry, file, args, link, warn: say }),
+    start: start ?? (link => forkTask({ entry, file, args, link, warn: say })),
   });
   let server: Awaited<ReturnType<typeof startServer>>;
   try {

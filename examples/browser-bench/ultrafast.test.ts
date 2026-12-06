@@ -59,15 +59,16 @@ describe('ultrafast cleanupResources', () => {
       kill(signal?: NodeJS.Signals | number): boolean {
         state.signalReceived = signal;
         state.killed = true;
-        setTimeout(() => {
-          state.exitCode = 137;
-          emitter.emit('close');
-        }, 10);
         return true;
       },
     }) as unknown as ChildProcess;
 
-    await terminateChildProcess(fakeChild);
+    const terminating = terminateChildProcess(fakeChild);
+    const pending = Symbol('pending');
+    expect(await Promise.race([terminating, Promise.resolve(pending)])).toBe(pending);
+    state.exitCode = 137;
+    emitter.emit('close');
+    await terminating;
     expect(state.signalReceived).toBe('SIGKILL');
     expect(state.killed).toBe(true);
   });

@@ -1,6 +1,9 @@
-import { chromium, type Page } from 'playwright';
-import { describe, expect, it } from 'vitest';
+import { secret } from '@gut.run/playwright';
+import { type Browser, chromium, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type BenchmarkTask, hideSecrets, liveTasks, matchesUrl, observeValues } from './tasks.ts';
+
+vi.setConfig({ testTimeout: 30_000 });
 
 describe('matchesUrl', () => {
   it('compares URLs ignoring trailing slash and hash', () => {
@@ -45,13 +48,25 @@ describe('live task checks', () => {
     return found;
   };
 
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    browser = await chromium.launch();
+  }, 60_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    browser = undefined;
+  }, 30_000);
+
   const withPage = async (
     pages: Readonly<Record<string, string>>,
     use: (page: Page) => Promise<void>,
   ) => {
-    const browser = await chromium.launch();
-    const page = await browser.newPage();
-    page.setDefaultTimeout(500);
+    if (browser === undefined) throw new Error('browser was not launched');
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    page.setDefaultTimeout(5_000);
     await page.route('**/*', route => {
       const body = pages[route.request().url()];
       return body === undefined
@@ -61,7 +76,7 @@ describe('live task checks', () => {
     try {
       await use(page);
     } finally {
-      await browser.close();
+      await context.close();
     }
   };
 
@@ -146,9 +161,19 @@ describe('live task checks', () => {
 
   it('fails the run up front when the target cannot be found', async () => {
     const task = taskNamed('hn-top-comments');
+    await withPage(
+      { 'https://news.ycombinator.com/': '<table><tr class="athing"></tr></table>' },
+      async page => {
+        await page.goto('https://news.ycombinator.com/');
+        await expect(task.expected?.(page)).rejects.toThrow(
+          'Could not find the top story id on Hacker News',
+        );
+      },
+    );
     await withPage({ 'https://news.ycombinator.com/': '<p>no stories</p>' }, async page => {
       await page.goto('https://news.ycombinator.com/');
-      await expect(task.expected?.(page)).rejects.toThrow();
+      page.setDefaultTimeout(200);
+      await expect(task.expected?.(page)).rejects.toThrow(/Timeout.*tr\.athing/s);
     });
   });
 });
@@ -181,7 +206,7 @@ describe("a task's secrets", () => {
   it('reach observe wrapped in secret(), beside the plain values', () => {
     const values = observeValues(task);
     expect(values.username).toBe('standard_user');
-    expect(typeof values.password).toBe('object');
+    expect(values.password).toEqual(secret('secret_sauce'));
     expect(JSON.stringify(values)).not.toContain('secret_sauce');
   });
 });

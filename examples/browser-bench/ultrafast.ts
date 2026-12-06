@@ -56,8 +56,11 @@ export const terminateChildProcess = async (proc: ChildProcess | undefined): Pro
   }
   if (proc.exitCode !== null) return;
   await new Promise<void>(resolve => {
-    proc.once('close', () => resolve());
-    setTimeout(resolve, 2_000);
+    const timer = setTimeout(resolve, 2_000);
+    proc.once('close', () => {
+      clearTimeout(timer);
+      resolve();
+    });
   });
 };
 

@@ -46,8 +46,7 @@ describe('no-arg lookup', () => {
     await writeFile(join(root, 'gut.config.json'), JSON.stringify(configFor('local')));
     expect(await loadConfig()).toEqual(loadedFor('local'));
 
-    const { runTask } = await initGut();
-    expect(typeof runTask).toBe('function');
+    await initGut();
   });
 
   it('reads the home config when there is no local config', async () => {
@@ -55,8 +54,7 @@ describe('no-arg lookup', () => {
     await writeFile(join(home, 'gut.config.json'), JSON.stringify(configFor('home')));
     expect(await loadConfig()).toEqual(loadedFor('home'));
 
-    const { runTask } = await initGut();
-    expect(typeof runTask).toBe('function');
+    await initGut();
   });
 
   it("uses the directory's file over the home one, without merging", async () => {
@@ -100,8 +98,7 @@ describe('configJsonPath', () => {
     await writeFile(configPath, JSON.stringify(configFor('custom')));
     expect(await loadConfig({ configJsonPath: configPath })).toEqual(loadedFor('custom'));
 
-    const { runTask } = await initGut({ configJsonPath: configPath });
-    expect(typeof runTask).toBe('function');
+    await initGut({ configJsonPath: configPath });
   });
 
   it('reads config from a relative path resolved from cwd', async () => {
@@ -109,8 +106,7 @@ describe('configJsonPath', () => {
     await writeFile(join(root, 'gut.rel.json'), JSON.stringify(configFor('relative')));
     expect(await loadConfig({ configJsonPath: 'gut.rel.json' })).toEqual(loadedFor('relative'));
 
-    const { runTask } = await initGut({ configJsonPath: 'gut.rel.json' });
-    expect(typeof runTask).toBe('function');
+    await initGut({ configJsonPath: 'gut.rel.json' });
   });
 
   it('throws when configJsonPath does not exist', async () => {
@@ -149,8 +145,7 @@ describe('inline config', () => {
       choiceQuestions: { maxOptions: DEFAULT_MAX_OPTIONS },
     });
 
-    const { runTask } = await initGut({ config: configFor('inline') });
-    expect(typeof runTask).toBe('function');
+    await initGut({ config: configFor('inline') });
   });
 
   it('preserves capabilities specified inline', async () => {

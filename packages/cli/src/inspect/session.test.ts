@@ -542,8 +542,8 @@ describe('createSession', () => {
   it('a stale task reaches nothing while it is being stopped', async () => {
     const events: InspectorEvent[] = [];
     const links: TaskLink[] = [];
-    /** Each process's stop, held open until the test releases it. */
-    const releases: (() => void)[] = [];
+    const stopStarted = Promise.withResolvers<void>();
+    const releaseStop = Promise.withResolvers<void>();
     const session = createSession({
       task: 'task.gut.ts',
       emit: event => events.push(event),
@@ -555,29 +555,31 @@ describe('createSession', () => {
       start: link => {
         links.push(link);
         return {
-          stop: () =>
-            new Promise<void>(resolve => {
-              releases.push(resolve);
-            }),
+          stop: () => {
+            stopStarted.resolve();
+            return releaseStop.promise;
+          },
         };
       },
     });
     const old = links[0]?.attach({ runId: 'r1' });
     if (old === undefined) throw new Error('no task was started');
-    const waiting = old.answer({ round: 1, turn: 1, request });
+    const settled: string[] = [];
+    const track = (label: string, promise: Promise<unknown>) => {
+      void promise.then(
+        () => settled.push(label),
+        () => settled.push(label),
+      );
+    };
+    track('waiting', old.answer({ round: 1, turn: 1, request }));
     expect(events.at(-1)).toMatchObject({ type: 'decision.pending', id: 'd1' });
 
     const restarting = session.act({ type: 'restart' });
     const during = events.length;
     // The old task's hooks, called during the grace period: a turn, a pick, a step, an event.
-    const settled: unknown[] = [];
-    for (const call of [
-      old.answer({ round: 1, turn: 2, request }),
-      old.beforePick({ round: 1 }),
-      old.beforeInvoke({ round: 1, step: 'add' }),
-    ]) {
-      void call.then(value => settled.push(value));
-    }
+    track('stale.answer', old.answer({ round: 1, turn: 2, request }));
+    track('stale.beforePick', old.beforePick({ round: 1 }));
+    track('stale.beforeInvoke', old.beforeInvoke({ round: 1, step: 'add' }));
     old.onEvent({
       type: 'run.started',
       runId: 'r1',
@@ -589,18 +591,15 @@ describe('createSession', () => {
     expect(events).toHaveLength(during);
 
     // The restart stops the old process once its turn in the queue comes up.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    for (const release of releases) release();
+    await stopStarted.promise;
+    releaseStop.resolve();
     expect(await restarting).toEqual({ status: 204 });
     // The restart's record holds only what the new process says; the old decision is gone.
     expect(events.map(event => event.type)).toEqual(['session.started']);
     expect(await session.act({ type: 'answer', decision: 'd1', answers: {} })).toMatchObject({
       status: 409,
     });
-    await new Promise(resolve => setTimeout(resolve, 10));
-    expect(settled).toEqual([]);
-    void waiting.then(value => settled.push(value));
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await new Promise<void>(resolve => setImmediate(resolve));
     expect(settled).toEqual([]);
   });
 
