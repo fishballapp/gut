@@ -11,7 +11,7 @@
     "check": "biome check .",
     "check:fix": "biome check --write .",
     "typecheck": "tsc -b",
-    "test": "vitest run",
+    "test": "pnpm -r test",
     "repojj:check": "repojj check",
     "repojj:check:fix": "repojj check --fix",
     "repojj:postfix": "biome check --write ."
