@@ -42,6 +42,7 @@
     "@vitejs/plugin-react": "catalog:",
     "class-variance-authority": "catalog:",
     "cn": "catalog:",
+    "jsdom": "catalog:",
     "motion": "catalog:",
     "react": "catalog:web",
     "react-dom": "catalog:web",
