@@ -8,5 +8,5 @@
   },
   // The cartoon gut is the inspector's own drawing, imported from its source.
   "include": [".astro/types.d.ts", "**/*", "../packages/inspector/src/assets/gut.ts"],
-  "exclude": ["dist", "node_modules", "public", "e2e", "playwright.config.ts"]
+  "exclude": [".cloudflare", "dist", "node_modules", "public", "e2e", "playwright.config.ts"]
 }

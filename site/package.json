@@ -9,7 +9,7 @@
     "dev": "pnpm demo && astro dev",
     "build": "pnpm demo && astro build",
     "preview": "astro preview",
-    "deploy": "wrangler deploy",
+    "deploy": "cf deploy ./dist --no-provision",
     "check": "astro check",
     "test:e2e": "playwright test",
     "astro": "astro"
@@ -30,8 +30,8 @@
     "@gut.run/inspector": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
+    "cf": "catalog:",
     "typescript": "catalog:ts6",
-    "vitest": "catalog:",
-    "wrangler": "catalog:"
+    "vitest": "catalog:"
   }
 }

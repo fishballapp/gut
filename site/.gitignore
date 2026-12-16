@@ -1,5 +1,5 @@
 .astro/
 dist/
-.wrangler/
+.cloudflare/
 # Built by `pnpm demo` from @gut.run/inspector.
 public/demo/
